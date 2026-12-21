@@ -12,9 +12,23 @@ extern "C" int select_rgb(unsigned char *data,int w,int h,int *out) {
     }
     std::copy(k.begin(),k.end(),out);return k.size();
 }
+#ifdef _WIN32
+#define NOMINMAX
+#include <windows.h>
+#include <chrono>
+#define CLOCK_PROCESS_CPUTIME_ID 1
+#define CLOCK_MONOTONIC 2
+double ms(int id){
+    if(id==CLOCK_MONOTONIC)return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    FILETIME a,b,c,d;
+    GetProcessTimes(GetCurrentProcess(),&a,&b,&c,&d);
+    return (c.dwLowDateTime+d.dwLowDateTime+4294967296.0*(c.dwHighDateTime+d.dwHighDateTime))*1e-4;
+}
+#else
 double ms(clockid_t id) {
     timespec ts; clock_gettime(id,&ts); return ts.tv_sec*1e3+ts.tv_nsec*1e-6;
 }
+#endif
 void stats(const char *name,std::vector<double> a){
     std::sort(a.begin(),a.end());int n=a.size();
     printf("%s median %.4f p95 %.4f range %.4f-%.4f ",name,(a[n/2]+a[(n-1)/2])/2,a[(95*n+99)/100-1],a.front(),a.back());
