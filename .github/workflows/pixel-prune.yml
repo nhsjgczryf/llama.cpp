@@ -6,57 +6,6 @@ permissions:
   contents: read
   actions: read
 jobs:
-  cpu:
-    if: github.repository == 'nhsjgczryf/llama.cpp'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 55
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          run-id: 50769079320
-          github-token: ${{ github.token }}
-          name: cpu-binaries
-          path: build/bin
-      - run: |
-          lscpu
-          chmod +x build/bin/*
-          export LD_LIBRARY_PATH=$PWD/build/bin
-          build/bin/llama-server --version
-          g++ -std=c++17 -O3 -march=native -Itools/mtmd verify/profile.cpp -o profile
-          taskset -c 0 ./profile
-          g++ -std=c++17 -O3 -march=native -Itools/mtmd -Iggml/include verify/gather.cpp -Lbuild/bin -lggml-cpu -lggml-base -o gather
-          taskset -c 0 ./gather
-      - run: |
-          base=https://huggingface.co/unsloth/Qwen3-VL-2B-Instruct-GGUF/resolve/8dcb98e52a1d1d02dce9249e5ab15bae8121c666
-          curl --retry 2 -fLsS "$base/mmproj-F16.gguf" -o mm.gguf
-          curl --retry 2 -fLsS "$base/Qwen3-VL-2B-Instruct-Q4_K_M.gguf" -o q.gguf
-          export LD_LIBRARY_PATH=$PWD/build/bin
-          g++ -std=c++17 -O3 -march=native -Itools/mtmd -Iinclude -Iggml/include verify/vision.cpp -Lbuild/bin -lmtmd -lllama -lggml -o vision
-          export LD_LIBRARY_PATH=$PWD/build/bin
-          taskset -c 0-3 ./vision 4 2>vision.log || { tail -n40 vision.log; exit 1; }
-          g++ -std=c++17 -O3 -march=native -Itools/mtmd -Iggml/include verify/gather.cpp -Lbuild/bin -lggml-cpu -lggml-base -o gather
-          taskset -c 0 ./gather
-          python3 -m pip install pillow
-          python3 -c "from PIL import Image; Image.new('RGB',(256,256),'red').save('red.png')"
-          for opt in '' '--pixel-prune'; do
-            build/bin/llama-mtmd-cli -m q.gguf --mmproj mm.gguf --image red.png,red.png -p 'Describe both images.' -t 4 -n 10 -c 2048 --temp 0 --no-warmup $opt
-          done
-      - name: Request and cache tests
-        if: always()
-        run: |
-          set -e
-          export LD_LIBRARY_PATH=$PWD/build/bin
-          python3 -m pip install pillow
-          python3 verify/server.py q.gguf || { tail -n60 server?.log; exit 1; }
-      - name: Half precision
-        if: always()
-        run: |
-          export LD_LIBRARY_PATH=$PWD/build/bin
-          curl -fLsS --retry 2 https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/52d6c8ffea26cc873ac5ad116f8631268d7eb503/Qwen3VL-2B-Instruct-F16.gguf -o f.gguf
-          python3 verify/server.py f.gguf || { tail -n60 server?.log; exit 1; }
   windows:
     if: github.repository == 'nhsjgczryf/llama.cpp'
     runs-on: windows-2022
