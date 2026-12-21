@@ -29,10 +29,11 @@ jobs:
           base=https://huggingface.co/unsloth/Qwen3-VL-2B-Instruct-GGUF/resolve/8dcb98e52a1d1d02dce9249e5ab15bae8121c666
           curl --retry 2 -fLsS "$base/mmproj-F16.gguf" -o mm.gguf
           curl --retry 2 -fLsS "$base/Qwen3-VL-2B-Instruct-Q4_K_M.gguf" -o q.gguf
-      - name: Request and cache tests
-        if: always()
-        run: |
-          set -e
+      - run: |
           export LD_LIBRARY_PATH=$PWD/build/bin
           python3 -m pip install pillow
-          python3 verify/server.py q.gguf || { tail -n60 server?.log; exit 1; }
+          for ub in 512 1 2 8; do
+            echo "ub=$ub"
+            python3 verify/cache.py q.gguf $ub || { tail -n40 server1.log; exit 1; }
+            grep -E '(pos_next|n_past|n_prompt_tokens|pos_min|cache hit)' server1.log | tail -15
+          done
