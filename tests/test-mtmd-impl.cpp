@@ -7,6 +7,7 @@
 #include "mtmd-helper.h"
 #include "mtmd-helper-impl.h"
 #include "mtmd-image.h"
+#include "pixel-prune.h"
 #include "mtmd-internal.h"
 #include "models/models.h"
 
@@ -150,6 +151,26 @@ MAKE_TEST(test_image_preprocessor_dyn_size) {
         t.assert_equal(name + " width", expected.width, actual.width);
         t.assert_equal(name + " height", expected.height, actual.height);
     }
+}
+
+MAKE_TEST(test_pixel_prune) {
+    auto check = [&](int cols, const std::vector<uint8_t> & blocks, const std::vector<int32_t> & expected) {
+        const int width = cols * 32;
+        const int height = (int) blocks.size() / cols * 32;
+        std::vector<uint8_t> rgb(width * height * 3);
+        for (int i = 0; i < (int) blocks.size(); ++i) {
+            // Only the last channel of the last pixel differs.
+            rgb[((i / cols * 32 + 31) * width + (i % cols + 1) * 32) * 3 - 1] = blocks[i];
+        }
+        t.assert_true("Pred-2D indices", mtmd_pixel_prune(rgb.data(), width, height) == expected);
+    };
+    check(1, {0}, {});
+    check(3, {0, 0, 0, 0, 0, 0}, {0});
+    check(1, {0, 0, 1, 1}, {0, 2});
+    check(4, {0, 1, 1, 2}, {0, 1, 3});
+    check(3, {0, 1, 2, 0, 1, 3}, {0, 1, 2, 5});
+    check(3, {0, 1, 2, 3, 3, 2}, {0, 1, 2, 3, 5});
+    check(3, {0, 1, 2, 3, 4, 5}, {}); // dense
 }
 
 MAKE_TEST(test_image_preprocessor_qwen3vl_video) {

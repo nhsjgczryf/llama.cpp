@@ -1372,6 +1372,7 @@ private:
             mparams.n_threads        = params_base.cpuparams.n_threads;
             mparams.flash_attn_type  = params_base.flash_attn_type;
             mparams.warmup           = params_base.warmup;
+            mparams.pixel_prune = params_base.pixel_prune;
             mparams.image_min_tokens = params_base.image_min_tokens;
             mparams.image_max_tokens = params_base.image_max_tokens;
             mparams.batch_max_tokens = params_base.mtmd_batch_max_tokens;
@@ -7732,7 +7733,7 @@ std::unique_ptr<server_res_generator> server_routes::handle_count_tokens(const s
             files,
             session);
 
-    size_t n_tokens = tokenize_chat_prompt(ctx_server.vocab, ctx_server.mctx, session, files, params.chat_input_special, ctx_server.init_opt, /* is_placeholder */ true).size();
+    size_t n_tokens = tokenize_chat_prompt(ctx_server.vocab, ctx_server.mctx, session, files, params.chat_input_special, ctx_server.init_opt, /* is_placeholder */ !params.pixel_prune).size();
 
     json response = {{"input_tokens", static_cast<int64_t>(n_tokens)}};
     if (is_oai) {

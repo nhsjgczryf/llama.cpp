@@ -65,3 +65,11 @@ NOTE: conversion scripts are located under `tools/mtmd/legacy-models`
 - [MiniCPM-o 4.0](../../docs/multimodal/minicpmo4.0.md)
 - [MiniCPM-V 4.5](../../docs/multimodal/minicpmv4.5.md)
 - [IBM Granite Vision](../../docs/multimodal/granitevision.md)
+
+## PixelPrune for Qwen3-VL
+
+Pass `--pixel-prune` to `llama-mtmd-cli` or `llama-server` to enable [Pred-2D](https://arxiv.org/abs/2604.00886) at threshold zero for still images. The default is off. No weight conversion is needed.
+
+Each retained 32x32 RGB block contributes four ViT patches and one decoder token. The encoder gathers the patches before the first attention layer. Both rotary encodings use original grid coordinates. Removing duplicate blocks can still change model answers. Video frames use the dense path.
+
+Use real pixels when counting tokens. A bitmap without pixel data gives a dense upper bound. For encoded chunks, use `mtmd_input_chunk_get_n_tokens` for the embedding count and `mtmd_input_chunk_get_n_pos` for the position advance. Update libmtmd readers before exchanging pruned chunks (serialization version 6).

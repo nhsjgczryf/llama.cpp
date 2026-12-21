@@ -154,11 +154,14 @@ struct mtmd_image_preprocessor_kimik25 : mtmd_image_preprocessor {
 // Qwen3-VL, same as dyn_size for images, video frames are sized as Qwen3VLVideoProcessor
 struct mtmd_image_preprocessor_qwen3vl : mtmd_image_preprocessor_dyn_size {
     using mtmd_image_preprocessor_dyn_size::mtmd_image_preprocessor_dyn_size;
+    bool pixel_prune = false;
+    mtmd_image_preproc_out preprocess(const mtmd_image_u8 & img) const override;
+
     // the video helper sizes the frames (get_video_frame_size), they are only snapped to the grid
     mtmd_image_preproc_out preprocess_video_frame(const mtmd_image_u8 & img) const override;
     bool get_video_frame_size(int n_frames, int width, int height, mtmd_image_size & out) const override;
 
-    mtmd_image_preproc_out resize_to(const mtmd_image_u8 & img, const mtmd_image_size & size) const;
+    mtmd_image_preproc_out resize_to(const mtmd_image_u8 & img, const mtmd_image_size & size, bool prune = false) const;
     // with temporal_factor > 1 it is the Qwen3-VL video variant over n_frames
     static mtmd_image_size smart_resize(int width, int height, int factor, int64_t min_pixels, int64_t max_pixels,
                                         int n_frames = 1, int temporal_factor = 1);

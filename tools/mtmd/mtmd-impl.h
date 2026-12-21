@@ -889,6 +889,8 @@ static inline const std::vector<int> & mtmd_suffix_rows(mtmd_suffix_type type) {
 // For audio, only one channel is used, buf.size() == nx*ny
 //     nx will be n_frames and ny will be n_mel
 struct mtmd_image_f32 {
+    std::vector<int32_t> keep_indices; // original merged token indices, empty for dense images
+
     // marks the global view in e.g., DeepSeek-OCR Models
     bool add_viewsep = false;
     // appends a learned newline (or EOI) token after the image

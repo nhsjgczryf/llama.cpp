@@ -49,7 +49,7 @@ std::string mtmd_format(const char * fmt, ...) {
 }
 
 // remember to bump this if the serialization format changes
-#define MTMD_SERIALIZATION_VERSION 5
+#define MTMD_SERIALIZATION_VERSION 6
 
 // oldest compat version that can be loaded
 #define MTMD_SERIALIZATION_VERSION_MIN 2
@@ -285,7 +285,14 @@ struct mtmd_image_tokens {
     mtmd_pos_type pos = MTMD_POS_TYPE_NORMAL;
     uint32_t image_idx = 0; // 0-based position of this image among image chunks in the prompt(used by pos == MTMD_POS_TYPE_HUNYUANVL)
     uint32_t n_temporal_merge = 1; // for qwen-vl style temporal merge
+    bool is_pruned() const {
+        return batch_f32.entries.size() == 1 && !batch_f32.entries.front().keep_indices.empty();
+    }
+
     uint32_t n_tokens() const {
+        if (is_pruned()) {
+            return (uint32_t) batch_f32.entries.front().keep_indices.size();
+        }
         if (pos == MTMD_POS_TYPE_HUNYUANVL) {
             // [BOI] [row0 tokens + newline] ... [row(ny-1) tokens + newline] [EOI]
             return (nx + 1) * ny + 2;
@@ -333,7 +340,7 @@ struct mtmd_image_tokens {
 
     bool can_batch_with(const mtmd_image_tokens & other) {
         // a canvas chunk holds a whole image group, its layout is not given by nx/ny alone
-        return nx == other.nx && ny == other.ny && pos == other.pos && pos != MTMD_POS_TYPE_CANVAS;
+        return !is_pruned() && !other.is_pruned() && nx == other.nx && ny == other.ny && pos == other.pos && pos != MTMD_POS_TYPE_CANVAS;
     }
 
     mtmd_image_tokens clone() {
@@ -357,6 +364,12 @@ struct mtmd_image_tokens {
         ser.write(n_temporal_merge);
         ser.write(id);
         batch_f32.serialize(ser);
+        if (is_pruned()) {
+            ser.write(n_tokens());
+            for (int32_t idx : batch_f32.entries.front().keep_indices) {
+                ser.write(idx);
+            }
+        }
     }
     void deserialize(mtmd_serialization & ser) {
         nx = ser.read<uint32_t>();
@@ -370,6 +383,24 @@ struct mtmd_image_tokens {
         n_temporal_merge = ser.read<uint32_t>();
         id = ser.read<std::string>();
         batch_f32.deserialize(ser);
+        if (ser.version >= 6) {
+            const uint32_t count = ser.read<uint32_t>();
+            const uint64_t grid = uint64_t(nx) * ny;
+            if (batch_f32.entries.size() != 1 || batch_f32.is_video || pos != MTMD_POS_TYPE_MROPE ||
+                    count == 0 || count >= grid || grid > INT32_MAX ||
+                    count > (ser.data.size() - ser.read_pos) / sizeof(int32_t)) {
+                throw std::runtime_error("invalid pruned image grid");
+            }
+            auto & keep = batch_f32.entries.front().keep_indices;
+            keep.reserve(count);
+            for (uint32_t i = 0; i < count; ++i) {
+                const int32_t idx = ser.read<int32_t>();
+                if ((i == 0 ? idx != 0 : idx <= keep.back()) || uint32_t(idx) >= grid) {
+                    throw std::runtime_error("invalid pruned image index");
+                }
+                keep.push_back(idx);
+            }
+        }
     }
 };
 using mtmd_image_tokens_ptr = std::unique_ptr<mtmd_image_tokens>;
@@ -620,6 +651,7 @@ mtmd_context_params mtmd_context_params_default() {
         /* batch_max_tokens  */ 1024,
         /* progress_callback */ nullptr,
         /* progress_callback_user_data */ nullptr,
+        /* pixel_prune       */ false,
     };
     return params;
 }
@@ -1148,7 +1180,12 @@ struct mtmd_context {
                     // <|vision_start|> ... (image embeddings) ... <|vision_end|>
                     img_beg = "<|vision_start|>";
                     img_end = "<|vision_end|>";
-                    image_preproc = std::make_unique<mtmd_image_preprocessor_qwen3vl>(models.v.get());
+                    auto preproc = std::make_unique<mtmd_image_preprocessor_qwen3vl>(models.v.get());
+                    preproc->pixel_prune = ctx_params.pixel_prune && (!text_model || pos_type == MTMD_POS_TYPE_MROPE);
+                    if (preproc->pixel_prune && !text_model) {
+                        pos_type = MTMD_POS_TYPE_MROPE;
+                    }
+                    image_preproc = std::move(preproc);
                 } break;
             case PROJECTOR_TYPE_QWEN2VL:
             case PROJECTOR_TYPE_QWEN25VL:
@@ -5358,7 +5395,9 @@ void mtmd_input_chunk_free(mtmd_input_chunk * chunk) {
 // returns 0 on success
 static int32_t mtmd_input_chunk_save_impl(const mtmd_input_chunk * chunk, std::vector<char> & out_buf) {
     try {
-        mtmd_serialization ser(MTMD_SERIALIZATION_VERSION);
+        // Keep the existing wire format for dense chunks.
+        const bool pruned = chunk->tokens_image && chunk->tokens_image->is_pruned();
+        mtmd_serialization ser(pruned ? MTMD_SERIALIZATION_VERSION : 5);
         chunk->serialize(ser);
         out_buf = std::move(ser.data);
         return 0;
@@ -5548,6 +5587,9 @@ mtmd_decoder_pos mtmd_image_tokens_get_decoder_pos(const mtmd_image_tokens * ima
     switch (image_tokens->pos) {
         case MTMD_POS_TYPE_MROPE:
             {
+                if (image_tokens->is_pruned()) {
+                    i = image_tokens->batch_f32.entries.front().keep_indices.at(i);
+                }
                 pos.t = pos_0;
                 pos.x = pos_0 + (i % image_tokens->nx);
                 pos.y = pos_0 + (i / image_tokens->nx);

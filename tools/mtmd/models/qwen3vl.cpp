@@ -6,7 +6,7 @@ ggml_cgraph * mtmd_graph_qwen3vl::build() {
     GGML_ASSERT(model.class_embedding == nullptr);
 
     const int batch_size       = 1;
-    const int n_pos            = n_patches;
+    const int n_pos            = img.keep_indices.empty() ? n_patches : 4 * (int) img.keep_indices.size();
     const int num_position_ids = n_pos * 4; // m-rope requires 4 dim per position
 
     norm_type norm_t = NORM_TYPE_NORMAL;
@@ -50,6 +50,16 @@ ggml_cgraph * mtmd_graph_qwen3vl::build() {
         n_embd, n_patches_x * n_patches_y, batch_size);
     inp = ggml_add(ctx0, inp, learned_pos_embd);
     cb(inp, "inp_pos_emb", -1);
+
+    if (!img.keep_indices.empty()) {
+        // Gather four adjacent patches per row, after adding the full-grid position embeddings.
+        ggml_tensor * indices = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, img.keep_indices.size());
+        ggml_set_name(indices, "v.keep_indices");
+        ggml_set_input(indices);
+        inp = ggml_reshape_2d(ctx0, inp, n_embd * 4, n_patches / 4);
+        inp = ggml_get_rows(ctx0, inp, indices);
+        inp = ggml_reshape_3d(ctx0, inp, n_embd, n_pos, batch_size);
+    }
 
     ggml_tensor * inpL = inp;
 

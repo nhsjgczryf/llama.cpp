@@ -5095,6 +5095,9 @@ int64_t mtmd_graph_fish_rt_a::n_tokens(int64_t n_rows) {
 }
 
 int mtmd_model::n_output_tokens(const mtmd_image_f32 * img, bool is_video) const {
+    if (!img->keep_indices.empty()) {
+        return (int) img->keep_indices.size();
+    }
     const auto & params = hparams;
 
     // for models with fixed size image, the input image is already pre-processed and resized to square

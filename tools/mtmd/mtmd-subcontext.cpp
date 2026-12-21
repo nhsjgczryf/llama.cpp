@@ -1323,7 +1323,7 @@ bool mtmd_subcontext::encode(mtmd_subctx_encode_params * params) {
         }
     };
 
-    auto set_input_i32 = [&get_inp_tensor](const char * name, std::vector<int32_t> & values) {
+    auto set_input_i32 = [&get_inp_tensor](const char * name, const std::vector<int32_t> & values) {
         ggml_tensor * cur = get_inp_tensor(name);
         GGML_ASSERT(cur->type == GGML_TYPE_I32);
         GGML_ASSERT(ggml_nelements(cur) == (int64_t)values.size());
@@ -1787,6 +1787,28 @@ bool mtmd_subcontext::encode(mtmd_subctx_encode_params * params) {
                 const int merge_ratio = hparams.n_merge;
                 const int pw = image_size_width  / patch_size / merge_ratio;
                 const int ph = image_size_height / patch_size / merge_ratio;
+                const auto & keep = imgs.entries[0].keep_indices;
+                if (!keep.empty()) {
+                    set_input_i32("v.keep_indices", keep);
+                    const int count = 4 * (int) keep.size();
+                    std::vector<int32_t> positions(4 * count);
+                    int row = 0;
+                    int ptr = 0;
+                    for (int32_t idx : keep) {
+                        while (idx >= (row + 1) * pw) {
+                            ++row;
+                        }
+                        const int col = idx - row * pw;
+                        for (int dy = 0; dy < 2; ++dy) {
+                            for (int dx = 0; dx < 2; ++dx, ++ptr) {
+                                positions[ptr]         = positions[2 * count + ptr] = 2 * row + dy;
+                                positions[count + ptr] = positions[3 * count + ptr] = 2 * col + dx;
+                            }
+                        }
+                    }
+                    set_input_i32("positions", positions);
+                    break;
+                }
                 std::vector<int> positions(n_pos * 4);
                 int ptr = 0;
                 for (int ty = 0; ty < ph; ty++) {

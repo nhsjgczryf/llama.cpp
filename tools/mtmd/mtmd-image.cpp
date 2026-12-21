@@ -1,4 +1,5 @@
 #include "mtmd-image.h"
+#include "pixel-prune.h"
 
 #include <algorithm>
 #include <cmath>
@@ -932,6 +933,14 @@ mtmd_image_preproc_out mtmd_image_preprocessor_kimik25::preprocess(const mtmd_im
 // mtmd_image_preprocessor_qwen3vl
 //
 
+mtmd_image_preproc_out mtmd_image_preprocessor_qwen3vl::preprocess(const mtmd_image_u8 & img) const {
+    if (!pixel_prune || img.is_placeholder() || hparams.patch_size != 16 || hparams.n_merge != 2) {
+        return mtmd_image_preprocessor_dyn_size::preprocess(img);
+    }
+
+    return resize_to(img, target_size(img.get_size()), true);
+}
+
 // rounds before the pixel checks (an edge may round to 0) and computes in double, as transformers does
 mtmd_image_size mtmd_image_preprocessor_qwen3vl::smart_resize(int width, int height, int factor, int64_t min_pixels, int64_t max_pixels,
                                                               int n_frames, int temporal_factor) {
@@ -975,7 +984,7 @@ mtmd_image_preproc_out mtmd_image_preprocessor_qwen3vl::preprocess_video_frame(c
     });
 }
 
-mtmd_image_preproc_out mtmd_image_preprocessor_qwen3vl::resize_to(const mtmd_image_u8 & img, const mtmd_image_size & size) const {
+mtmd_image_preproc_out mtmd_image_preprocessor_qwen3vl::resize_to(const mtmd_image_u8 & img, const mtmd_image_size & size, bool prune) const {
     mtmd_image_u8 resized_image;
     img_tool::resize(img, resized_image, size,
                         hparams.image_resize_algo,
@@ -983,6 +992,9 @@ mtmd_image_preproc_out mtmd_image_preprocessor_qwen3vl::resize_to(const mtmd_ima
                         hparams.image_pad_color);
     mtmd_image_preproc_out output;
     output.append(hparams, resized_image, true);
+    if (prune) {
+        output.entries.front().keep_indices = mtmd_pixel_prune(resized_image.get_ro_buf().data(), size.width, size.height);
+    }
     return output;
 }
 
