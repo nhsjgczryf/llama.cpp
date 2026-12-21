@@ -6,20 +6,33 @@ permissions:
   contents: read
   actions: read
 jobs:
-  windows:
+  cpu:
     if: github.repository == 'nhsjgczryf/llama.cpp'
-    runs-on: windows-2022
-    timeout-minutes: 40
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: |
-          Add-Content CMakeLists.txt "`nadd_executable(pp-vision verify/vision.cpp)`ntarget_link_libraries(pp-vision PRIVATE mtmd llama ggml)`ntarget_compile_options(pp-vision PRIVATE /UNDEBUG)"
-          cmake -S . -B build -A x64 -DLLAMA_BUILD_UI=OFF -DGGML_NATIVE=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF
-          cmake --build build --config Release -j 3 --target llama-mtmd-cli llama-server pp-vision
-      - uses: actions/upload-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
-          name: win-cpu
-          path: build/bin/Release/
-          retention-days: 1
+          run-id: 50769079320
+          github-token: ${{ github.token }}
+          name: cpu-binaries
+          path: build/bin
+      - run: |
+          lscpu
+          chmod +x build/bin/*
+          export LD_LIBRARY_PATH=$PWD/build/bin
+          build/bin/llama-server --version
+      - run: |
+          base=https://huggingface.co/unsloth/Qwen3-VL-2B-Instruct-GGUF/resolve/8dcb98e52a1d1d02dce9249e5ab15bae8121c666
+          curl --retry 2 -fLsS "$base/mmproj-F16.gguf" -o mm.gguf
+          curl --retry 2 -fLsS "$base/Qwen3-VL-2B-Instruct-Q4_K_M.gguf" -o q.gguf
+      - name: Request and cache tests
+        if: always()
+        run: |
+          set -e
+          export LD_LIBRARY_PATH=$PWD/build/bin
+          python3 -m pip install pillow
+          python3 verify/server.py q.gguf || { tail -n60 server?.log; exit 1; }

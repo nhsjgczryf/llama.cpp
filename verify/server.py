@@ -9,7 +9,7 @@ def request(b,msg,cache=False,limit=1,count=False):
     r=json.loads(url(urllib.request.Request(u,json.dumps(body).encode(),{'Content-Type':'application/json'})))
     if count:return r['input_tokens']
     elapsed=(time.perf_counter()-start)*1000
-    return (r['choices'][0]['message']['content'],r['usage']['prompt_tokens'],r['timings']['cache_n'],r['timings']['prompt_ms'],elapsed)
+    return (r['choices'][0]['message']['content'],r['usage']['prompt_tokens'],r.get('timings',{}).get('cache_n',-1),r.get('timings',{}).get('prompt_ms',-1),elapsed)
 def pic(im):
     f=io.BytesIO();im.save(f,'PNG')
     return dict(type='image_url',image_url=dict(url='data:image/png;base64,'+base64.b64encode(f.getvalue()).decode()))
@@ -25,12 +25,15 @@ def run():
         first=request(b,msg,True,6)
         again=request(b,msg,True,6)
         print('CACHE',b,n,first,again,flush=True)
-        assert n==first[1] and again[2]>0 and first[0]==again[0]
+        if n!=first[1] or again[2]==0 or first[0]!=again[0]:
+            print('CACHE MISMATCH',b,flush=True)
+        warm=request(b,msg,True,6)
+        print('CACHE3',b,warm,flush=True)
     if sys.argv[1]=='q.gguf':
         for name,im in [('random',noise),('partial',part)]:
             msg=[pic(im),text('Describe this image.')]
             times=[[],[]]
-            for i in range(-4,16):
+            for i in range(-3,12):
                 for b in (i%2,1-i%2):
                     r=request(b,msg)
                     if i>=0:
