@@ -14,7 +14,7 @@ inline std::vector<int32_t> mtmd_pixel_prune(const uint8_t * rgb, int width, int
     const int cols = width / side;
     const int rows = height / side;
 
-    auto equal = [stride](const uint8_t * a, const uint8_t * b) {
+    auto equal = [=](const uint8_t * a, const uint8_t * b) {
         // Test both edges first, then scan the interior in memory order.
         if (std::memcmp(a, b, row_bytes) != 0 ||
             std::memcmp(a + (side - 1) * stride, b + (side - 1) * stride, row_bytes) != 0) {
