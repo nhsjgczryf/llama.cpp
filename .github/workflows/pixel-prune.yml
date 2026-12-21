@@ -30,6 +30,11 @@ jobs:
           base=https://huggingface.co/unsloth/Qwen3-VL-2B-Instruct-GGUF/resolve/8dcb98e52a1d1d02dce9249e5ab15bae8121c666
           curl --retry 2 -fLsS "$base/mmproj-F16.gguf" -o mm.gguf
           curl --retry 2 -fLsS "$base/Qwen3-VL-2B-Instruct-Q4_K_M.gguf" -o q.gguf
+          g++ -std=c++17 -O3 -march=native -Itools/mtmd -Iinclude -Iggml/include verify/vision.cpp -Lbuild/bin -lmtmd -lllama -lggml -o vision
+          export LD_LIBRARY_PATH=$PWD/build/bin
+          taskset -c 0-3 ./vision 4
+          g++ -std=c++17 -O3 -march=native -Itools/mtmd -Iggml/include verify/gather.cpp -Lbuild/bin -lggml-cpu -lggml-base -o gather
+          taskset -c 0 ./gather
           python3 -m pip install pillow
           python3 -c "from PIL import Image; Image.new('RGB',(256,256),'red').save('red.png')"
           for opt in '' '--pixel-prune'; do
