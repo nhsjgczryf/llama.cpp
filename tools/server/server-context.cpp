@@ -1373,6 +1373,7 @@ private:
             mparams.flash_attn_type  = params_base.flash_attn_type;
             mparams.warmup           = params_base.warmup;
             mparams.pixel_prune = params_base.pixel_prune;
+            mparams.pixel_prune_threshold = params_base.pixel_prune_threshold;
             mparams.image_min_tokens = params_base.image_min_tokens;
             mparams.image_max_tokens = params_base.image_max_tokens;
             mparams.batch_max_tokens = params_base.mtmd_batch_max_tokens;

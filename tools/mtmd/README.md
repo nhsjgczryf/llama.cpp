@@ -68,8 +68,13 @@ NOTE: conversion scripts are located under `tools/mtmd/legacy-models`
 
 ## PixelPrune for Qwen3-VL
 
-Pass `--pixel-prune` to `llama-mtmd-cli` or `llama-server` to enable [Pred-2D](https://arxiv.org/abs/2604.00886) at threshold zero for still images. The default is off. No weight conversion is needed.
+[PixelPrune](https://arxiv.org/abs/2604.00886) is off by default. Both `llama-mtmd-cli` and `llama-server` accept these options for Qwen3-VL still images without weight conversion.
+
+- `--pixel-prune` enables Exact (threshold 0).
+- `--pixel-prune-threshold N` also enables pruning on its own. Use 0 for Exact or an integer from 1 to 255 for Near-Exact. The flag order does not matter. In the C API, set `pixel_prune = true` and optionally set `pixel_prune_threshold`.
+
+Near-Exact compares resized RGB bytes against reconstructed neighbors. Every channel of a dropped block must be within N of its predicted anchor. A starting value of 4 means 4/255 on a [0, 1] scale. This bound applies only to pixels. Small text and low-contrast details can be lost. At 255 only the first block survives.
 
 Each retained 32x32 RGB block contributes four ViT patches and one decoder token. The encoder gathers the patches before the first attention layer. Both rotary encodings use original grid coordinates. Removing duplicate blocks can still change model answers. Video frames use the dense path.
 
-Use real pixels when counting tokens. A bitmap without pixel data gives a dense upper bound. For encoded chunks, use `mtmd_input_chunk_get_n_tokens` for the embedding count and `mtmd_input_chunk_get_n_pos` for the position advance. Update libmtmd readers before exchanging pruned chunks (serialization version 6).
+Near-Exact appends `-ppN` to nonempty chunk IDs when pruning removes blocks, so saved prompt caches distinguish thresholds. Use real pixels when counting tokens. A bitmap without pixel data gives a dense upper bound. For encoded chunks, use `mtmd_input_chunk_get_n_tokens` for the embedding count and `mtmd_input_chunk_get_n_pos` for the position advance. Update libmtmd readers before exchanging pruned chunks (serialization version 6).

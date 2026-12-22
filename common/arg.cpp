@@ -14,6 +14,7 @@
 #include "preset.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cinttypes>
 #include <climits>
 #include <cmath>
@@ -2671,11 +2672,25 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
     ).set_examples({LLAMA_EXAMPLE_MTMD, LLAMA_EXAMPLE_CLI}));
     add_opt(common_arg(
         {"--pixel-prune"},
-        "enable exact PixelPrune for Qwen3-VL images (default: disabled)",
+        "enable PixelPrune for Qwen3-VL images (default: disabled, exact unless a threshold is set)",
         [](common_params & params) {
             params.pixel_prune = true;
         }
     ).set_examples({LLAMA_EXAMPLE_MTMD, LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_PIXEL_PRUNE"));
+    add_opt(common_arg(
+        {"--pixel-prune-threshold"}, "N",
+        "enable PixelPrune with maximum RGB byte difference 0-255 (0 = exact, default: 0)",
+        [](common_params & params, const std::string & value) {
+            uint8_t threshold;
+            const auto end = value.data() + value.size();
+            const auto result = std::from_chars(value.data(), end, threshold);
+            if (result.ec != std::errc() || result.ptr != end) {
+                throw std::invalid_argument("expected an integer from 0 to 255");
+            }
+            params.pixel_prune = true;
+            params.pixel_prune_threshold = threshold;
+        }
+    ).set_examples({LLAMA_EXAMPLE_MTMD, LLAMA_EXAMPLE_SERVER}).set_env("LLAMA_ARG_PIXEL_PRUNE_THRESHOLD"));
     add_opt(common_arg(
         {"--image-min-tokens"}, "N",
         "minimum number of tokens each image can take, only used by vision models with dynamic resolution (default: read from model)",

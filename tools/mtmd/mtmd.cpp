@@ -652,6 +652,7 @@ mtmd_context_params mtmd_context_params_default() {
         /* progress_callback */ nullptr,
         /* progress_callback_user_data */ nullptr,
         /* pixel_prune       */ false,
+        /* pixel_prune_threshold */ 0,
     };
     return params;
 }
@@ -937,6 +938,7 @@ struct mtmd_context {
 
     // batching
     int32_t batch_max_tokens;
+    const uint8_t pixel_prune_threshold;
 
     // TODO @ngxson : add timings
 
@@ -950,7 +952,8 @@ struct mtmd_context {
         n_embd_text     (text_model ? llama_model_n_embd_inp(text_model) : -1),
         vocab           (text_model ? llama_model_get_vocab(text_model) : nullptr),
         text_model      (text_model),
-        batch_max_tokens(ctx_params.batch_max_tokens)
+        batch_max_tokens(ctx_params.batch_max_tokens),
+        pixel_prune_threshold(ctx_params.pixel_prune ? ctx_params.pixel_prune_threshold : 0)
     {
         if (ctx_params.image_marker != nullptr) {
             throw std::runtime_error("custom image_marker is not supported anymore, use media_marker instead");
@@ -1182,6 +1185,7 @@ struct mtmd_context {
                     img_end = "<|vision_end|>";
                     auto preproc = std::make_unique<mtmd_image_preprocessor_qwen3vl>(models.v.get());
                     preproc->pixel_prune = pixel_prune && (!text_model || pos_type == MTMD_POS_TYPE_MROPE);
+                    preproc->pixel_prune_threshold = pixel_prune_threshold;
                     if (preproc->pixel_prune && !text_model) {
                         pos_type = MTMD_POS_TYPE_MROPE;
                     }
@@ -2298,6 +2302,10 @@ struct mtmd_tokenizer {
 
                 image_tokens->batch_f32 = std::move(batch_f32);
                 image_tokens->id = bitmaps[0]->id; // optional
+                // Different thresholds can keep the same number of tokens at different positions.
+                if (ctx->pixel_prune_threshold && image_tokens->is_pruned() && !image_tokens->id.empty()) {
+                    image_tokens->id += "-pp" + std::to_string(ctx->pixel_prune_threshold);
+                }
 
                 LOG_DBG("image_tokens->nx = %d\n", image_tokens->nx);
                 LOG_DBG("image_tokens->ny = %d\n", image_tokens->ny);

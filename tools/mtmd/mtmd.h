@@ -135,7 +135,8 @@ struct mtmd_context_params {
     mtmd_progress_callback progress_callback;
     void * progress_callback_user_data;
 
-    bool pixel_prune; // exact PixelPrune for Qwen3-VL still images (default: false)
+    bool pixel_prune; // enable PixelPrune for Qwen3-VL still images (default: false)
+    uint8_t pixel_prune_threshold; // maximum RGB byte difference when enabled (default: 0, exact)
 };
 
 MTMD_API const char * mtmd_default_marker(void);
