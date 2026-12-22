@@ -51,11 +51,7 @@ inline std::vector<int32_t> mtmd_pixel_prune(const uint8_t * rgb, int width, int
 }
 
 // Anchored Pred-2D. Only the anchors of the previous row are needed for reconstruction.
-inline std::vector<int32_t> mtmd_pixel_prune(const uint8_t * rgb, int width, int height, uint8_t threshold) {
-    if (threshold == 0) {
-        return mtmd_pixel_prune(rgb, width, height);
-    }
-
+inline std::vector<int32_t> mtmd_pixel_prune_anchored(const uint8_t * rgb, int width, int height, uint8_t threshold) {
     constexpr int side = 32;
     constexpr int row_bytes = side * 3;
     const size_t stride = size_t(width) * 3;
@@ -112,4 +108,9 @@ inline std::vector<int32_t> mtmd_pixel_prune(const uint8_t * rgb, int width, int
         return {};
     }
     return keep;
+}
+
+inline std::vector<int32_t> mtmd_pixel_prune(const uint8_t * rgb, int width, int height, uint8_t threshold) {
+    return threshold == 0 ? mtmd_pixel_prune(rgb, width, height)
+                          : mtmd_pixel_prune_anchored(rgb, width, height, threshold);
 }

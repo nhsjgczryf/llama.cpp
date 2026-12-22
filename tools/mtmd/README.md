@@ -77,4 +77,4 @@ Near-Exact compares resized RGB bytes against reconstructed neighbors. Every cha
 
 Each retained 32x32 RGB block contributes four ViT patches and one decoder token. The encoder gathers the patches before the first attention layer. Both rotary encodings use original grid coordinates. Removing duplicate blocks can still change model answers. Video frames use the dense path.
 
-Use real pixels when counting tokens. A bitmap without pixel data gives a dense upper bound. For encoded chunks, use `mtmd_input_chunk_get_n_tokens` for the embedding count and `mtmd_input_chunk_get_n_pos` for the position advance. Update libmtmd readers before exchanging pruned chunks (serialization version 6).
+Near-Exact appends `-ppN` to nonempty chunk IDs when pruning removes blocks, so saved prompt caches distinguish thresholds. Use real pixels when counting tokens. A bitmap without pixel data gives a dense upper bound. For encoded chunks, use `mtmd_input_chunk_get_n_tokens` for the embedding count and `mtmd_input_chunk_get_n_pos` for the position advance. Update libmtmd readers before exchanging pruned chunks (serialization version 6).

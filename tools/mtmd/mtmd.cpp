@@ -938,6 +938,7 @@ struct mtmd_context {
 
     // batching
     int32_t batch_max_tokens;
+    uint8_t pixel_prune_threshold = 0;
 
     // TODO @ngxson : add timings
 
@@ -1182,8 +1183,11 @@ struct mtmd_context {
                     img_beg = "<|vision_start|>";
                     img_end = "<|vision_end|>";
                     auto preproc = std::make_unique<mtmd_image_preprocessor_qwen3vl>(models.v.get());
-                    preproc->pixel_prune_threshold = params.pixel_prune_threshold;
                     preproc->pixel_prune = params.pixel_prune && (!text_model || pos_type == MTMD_POS_TYPE_MROPE);
+                    if (preproc->pixel_prune) {
+                        pixel_prune_threshold = params.pixel_prune_threshold;
+                        preproc->pixel_prune_threshold = pixel_prune_threshold;
+                    }
                     if (preproc->pixel_prune && !text_model) {
                         pos_type = MTMD_POS_TYPE_MROPE;
                     }
@@ -2300,6 +2304,10 @@ struct mtmd_tokenizer {
 
                 image_tokens->batch_f32 = std::move(batch_f32);
                 image_tokens->id = bitmaps[0]->id; // optional
+                // Different thresholds can keep the same number of tokens at different positions.
+                if (ctx->pixel_prune_threshold && image_tokens->is_pruned() && !image_tokens->id.empty()) {
+                    image_tokens->id += "-pp" + std::to_string(ctx->pixel_prune_threshold);
+                }
 
                 LOG_DBG("image_tokens->nx = %d\n", image_tokens->nx);
                 LOG_DBG("image_tokens->ny = %d\n", image_tokens->ny);
