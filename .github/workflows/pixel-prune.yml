@@ -16,7 +16,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          run-id: 50994554373
+          run-id: 50996072276
           github-token: ${{ github.token }}
           name: pp-linux
           path: build/bin
@@ -27,13 +27,29 @@ jobs:
           base=https://huggingface.co/unsloth/Qwen3-VL-2B-Instruct-GGUF/resolve/8dcb98e52a1d1d02dce9249e5ab15bae8121c666
           curl --retry 2 -fLsS "$base/mmproj-F16.gguf" -o mm.gguf
           curl --retry 2 -fLsS "$base/Qwen3-VL-2B-Instruct-Q4_K_M.gguf" -o q.gguf
+          sync
           vmstat 1 4
       - shell: bash
         run: |
           set -euo pipefail
-          g++ -std=c++17 -Werror=shadow=local -O3 -march=native -Itools/mtmd -Iggml/include verify/gather.cpp -Lbuild/bin -lggml-cpu -lggml-base -o gather
-          taskset -c 0 ./gather | tee gather.log
-          test "$(grep -c '^mode ' gather.log)" = 18
-          g++ -std=c++17 -O3 -march=native -Itools/mtmd -Iinclude -Iggml/include verify/prefill.cpp -Lbuild/bin -lmtmd -lllama -lggml -o prefill
+          python3 - <<'PY'
+          import time
+          def cpu():
+              v=list(map(int,open('/proc/stat').readline().split()[1:9]))
+              return sum(v),v[3]
+          good=0
+          for _ in range(60):
+              t,a=cpu()
+              time.sleep(1)
+              k,b=cpu()
+              free=(b-a)/(k-t)
+              print('idle',free)
+              good=good+1 if free>.90 else 0
+              if good>=3:break
+          assert good==3
+          PY
+          g++ -std=c++17 -O3 -march=native -Itools/mtmd -Iinclude -Iggml/include verify/stable.cpp -Lbuild/bin -lmtmd -lllama -lggml -o prefill
           taskset -c 0-3 ./prefill 4 2>prefill.err | tee prefill.log || { tail -n30 prefill.err; exit 1; }
           cat /proc/loadavg
+          python3 -m pip install pillow
+          python3 verify/smoke.py q.gguf cache

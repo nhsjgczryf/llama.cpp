@@ -100,7 +100,7 @@ int main(int argc,char **argv){
     for(int m:{0,2,4}){
         std::vector<double> times[4],cpu[4];
         std::array<int,4> order={0,1,2,3};
-        for(int i=-3;i<12;i++){
+        for(int i=-5;i<20;i++){
             std::shuffle(order.begin(),order.end(),rng);
             for(int b:order){
                 llama_memory_clear(llama_get_memory(ll),false);
