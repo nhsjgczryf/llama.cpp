@@ -6,31 +6,51 @@ permissions:
   contents: read
   actions: read
 jobs:
-  micro:
+  build:
     if: github.repository == 'nhsjgczryf/llama.cpp'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: |
+      - shell: bash
+        run: |
+          extra=test-server-component
+          if [ "$RUNNER_OS" = Windows ]; then extra=""; fi
+          cmake -S . -B build -DLLAMA_BUILD_UI=OFF -DLLAMA_OPENSSL=OFF -DGGML_NATIVE=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release -j3 --target llama-mtmd-cli llama-server test-mtmd-impl test-mtmd-c-api $extra
+      - name: Model tests
+        if: runner.os == 'Linux'
+        run: |
           lscpu
-          python3 -m pip install pillow
-          python3 verify/fetch.py
-          for cc in g++ clang++; do
-            if [ "$cc" = g++ ]; then flags=-fopt-info-vec-optimized; else flags=-Rpass=loop-vectorize; fi
-            "$cc" -std=c++17 -O3 -march=native -Itools/mtmd "$flags" verify/repeat.cpp -o micro
-            cat /proc/loadavg
-            vmstat 1 3
-            taskset -c 0 ./micro >"$cc.txt"
-            python3 verify/summary.py "$cc.txt"
-            cat /proc/loadavg
-          done
+          base=https://huggingface.co/unsloth/Qwen3-VL-2B-Instruct-GGUF/resolve/8dcb98e52a1d1d02dce9249e5ab15bae8121c666
+          curl --retry 2 -fLsS "$base/mmproj-F16.gguf" -o mm.gguf
+          curl --retry 2 -fLsS "$base/Qwen3-VL-2B-Instruct-Q4_K_M.gguf" -o q.gguf
+          export LD_LIBRARY_PATH=$PWD/build/bin
+          g++ -std=c++17 -O3 -march=native -Itools/mtmd -Iinclude -Iggml/include verify/vision.cpp -Lbuild/bin -lmtmd -lllama -lggml -o vision
+          vmstat 1 4
+          taskset -c 0-3 ./vision 4 2>vision.err || { tail -n40 vision.err; exit 1; }
+          cat /proc/loadavg
       - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
         with:
-          name: repeat
-          path: |
-            g++.txt
-            clang++.txt
+          name: pp-linux
+          path: build/bin/
           retention-days: 2
+      - shell: bash
+        run: |
+          ctest --test-dir build -C Release -R '^(test-mtmd-impl|test-mtmd-c-api|test-server-component)$' --output-on-failure
+      - if: runner.os == 'Linux'
+        run: |
+          for exe in build/bin/llama-mtmd-cli build/bin/llama-server; do
+            for n in -1 256 3.5 4x 999999999999999999; do
+              if "$exe" --pixel-prune-threshold "$n" --help >err 2>&1; then exit 1; fi
+              grep 'integer from 0 to 255' err
+            done
+            for n in 0 4 255; do "$exe" --pixel-prune-threshold "$n" --help | grep 'pixel-prune-threshold'; done
+          done

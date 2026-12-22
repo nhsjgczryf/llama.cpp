@@ -14,10 +14,10 @@
 #include "preset.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cinttypes>
 #include <climits>
 #include <cmath>
-#include <charconv>
 #include <cstdarg>
 #include <filesystem>
 #include <fstream>
@@ -2672,7 +2672,7 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
     ).set_examples({LLAMA_EXAMPLE_MTMD, LLAMA_EXAMPLE_CLI}));
     add_opt(common_arg(
         {"--pixel-prune"},
-        "enable exact PixelPrune for Qwen3-VL images (default: disabled)",
+        "enable PixelPrune for Qwen3-VL images (default: disabled, exact unless a threshold is set)",
         [](common_params & params) {
             params.pixel_prune = true;
         }

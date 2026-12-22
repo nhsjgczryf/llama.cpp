@@ -938,7 +938,7 @@ struct mtmd_context {
 
     // batching
     int32_t batch_max_tokens;
-    uint8_t pixel_prune_threshold = 0;
+    const uint8_t pixel_prune_threshold;
 
     // TODO @ngxson : add timings
 
@@ -952,7 +952,8 @@ struct mtmd_context {
         n_embd_text     (text_model ? llama_model_n_embd_inp(text_model) : -1),
         vocab           (text_model ? llama_model_get_vocab(text_model) : nullptr),
         text_model      (text_model),
-        batch_max_tokens(ctx_params.batch_max_tokens)
+        batch_max_tokens(ctx_params.batch_max_tokens),
+        pixel_prune_threshold(ctx_params.pixel_prune ? ctx_params.pixel_prune_threshold : 0)
     {
         if (ctx_params.image_marker != nullptr) {
             throw std::runtime_error("custom image_marker is not supported anymore, use media_marker instead");
@@ -1084,7 +1085,7 @@ struct mtmd_context {
             }
         }
         if (ctx_v) {
-            init_vision(ctx_params);
+            init_vision(ctx_params.pixel_prune);
         }
         if (ctx_a) {
             init_audio(ctx_params.warmup);
@@ -1103,7 +1104,7 @@ struct mtmd_context {
         }
     }
 
-    void init_vision(const mtmd_context_params & params) {
+    void init_vision(bool pixel_prune) {
         GGML_ASSERT(ctx_v != nullptr);
         image_preproc.reset();
 
@@ -1183,11 +1184,8 @@ struct mtmd_context {
                     img_beg = "<|vision_start|>";
                     img_end = "<|vision_end|>";
                     auto preproc = std::make_unique<mtmd_image_preprocessor_qwen3vl>(models.v.get());
-                    preproc->pixel_prune = params.pixel_prune && (!text_model || pos_type == MTMD_POS_TYPE_MROPE);
-                    if (preproc->pixel_prune) {
-                        pixel_prune_threshold = params.pixel_prune_threshold;
-                        preproc->pixel_prune_threshold = pixel_prune_threshold;
-                    }
+                    preproc->pixel_prune = pixel_prune && (!text_model || pos_type == MTMD_POS_TYPE_MROPE);
+                    preproc->pixel_prune_threshold = pixel_prune_threshold;
                     if (preproc->pixel_prune && !text_model) {
                         pos_type = MTMD_POS_TYPE_MROPE;
                     }
