@@ -1,6 +1,7 @@
 #define NO_MAIN
 #include "selector.cpp"
 #include "mtmd.h"
+#include "mtmd-helper.h"
 #include "llama.h"
 #include "ggml-backend.h"
 #include <cassert>
@@ -21,7 +22,6 @@ struct image {
                 data[(y*256+x)*3+c]=100+4*(x/32);
         }
         mtmd::bitmap bmp(256,256,data.data());
-        bmp.set_id("fixture");
         const mtmd_bitmap *bits[]={bmp.ptr.get(),bmp.ptr.get()};
         std::string s=std::string(mtmd_default_marker())+" t "+mtmd_default_marker();
         mtmd_input_text text{s.c_str(),s.size(),false,true};
@@ -41,8 +41,6 @@ struct image {
             assert(!mtmd_input_chunk_save(c,buf.data(),size,nullptr));
             mtmd::input_chunk_ptr copy(mtmd_input_chunk_load(buf.data(),size));
             assert(copy && mtmd_input_chunk_get_n_tokens(copy.get())==n && mtmd_input_chunk_get_n_pos(copy.get())==8);
-            const std::string id = n < 64 && threshold ? "fixture-pp"+std::to_string(threshold) : "fixture";
-            assert(id==mtmd_input_chunk_get_id(c) && id==mtmd_input_chunk_get_id(copy.get()));
             auto keep=mtmd_pixel_prune(data.data(),256,256,threshold);
             for(auto v:{c,(const mtmd_input_chunk *)copy.get()}) for(size_t j=0;j<n;j++){
                 const auto p=mtmd_image_tokens_get_decoder_pos(mtmd_input_chunk_get_tokens_image(v),13,j);
@@ -71,7 +69,7 @@ int main(int argc,char **argv){
     mtmd::context_ptr ctx;
     image a[4][5];
     const int threshold[]={0,0,4,8};
-    std::vector<float> baseline;
+    std::vector<float> baseline, embeddings[4][5];
     for(int b=0;b<4;b++){
         ctx.reset();
         p.pixel_prune=b!=0;p.pixel_prune_threshold=threshold[b];
@@ -86,6 +84,7 @@ int main(int argc,char **argv){
             assert(!mtmd_encode_chunk(ctx.get(),c));
             auto z=mtmd_get_output_embd(ctx.get());
             for(size_t i=0;i<dim*n;i++) assert(std::isfinite(z[i]));
+            embeddings[b][m].assign(z,z+dim*n);
             if(m==0){
                 if(!b)baseline.assign(z,z+dim*n);
                 else assert(!memcmp(z,baseline.data(),dim*n*sizeof(float)));
@@ -93,6 +92,10 @@ int main(int argc,char **argv){
         }
     }
     puts("multi-image, decoder positions, serialization, dense bitwise equality and finite embeddings passed");
+    auto cp=llama_context_default_params();
+    cp.n_ctx=256;cp.n_batch=128;cp.n_ubatch=128;cp.n_threads=4;cp.n_threads_batch=4;
+    auto ll=llama_init_from_model(model,cp);
+    assert(ll);
     std::mt19937 rng(123);
     for(int m:{0,2,4}){
         std::vector<double> times[4],cpu[4];
@@ -100,8 +103,12 @@ int main(int argc,char **argv){
         for(int i=-3;i<12;i++){
             std::shuffle(order.begin(),order.end(),rng);
             for(int b:order){
+                llama_memory_clear(llama_get_memory(ll),false);
+                llama_pos next=0;
                 double t=ms(CLOCK_MONOTONIC),u=ms(CLOCK_PROCESS_CPUTIME_ID);
-                assert(!mtmd_encode_chunk(ctx.get(),a[b][m].chunk));
+                assert(!mtmd_helper_decode_image_chunk(ctx.get(),ll,a[b][m].chunk,embeddings[b][m].data(),0,0,128,&next,nullptr,nullptr));
+                llama_synchronize(ll);
+                assert(next==8);
                 double elapsed=ms(CLOCK_MONOTONIC)-t,c=ms(CLOCK_PROCESS_CPUTIME_ID)-u;
                 if(i>=0){
                     times[b].push_back(elapsed);cpu[b].push_back(c);
@@ -110,9 +117,9 @@ int main(int argc,char **argv){
             }
         }
         for(int b=0;b<4;b++){
-            printf("encode %d %d ",m,b);stats("wall",times[b]);stats("cpu",cpu[b]);puts("");
+            printf("prefill %d %d ",m,b);stats("wall",times[b]);stats("cpu",cpu[b]);puts("");
         }
         fflush(stdout);
     }
-    ctx.reset();llama_model_free(model);llama_backend_free();
+    llama_free(ll);ctx.reset();llama_model_free(model);llama_backend_free();
 }

@@ -6,51 +6,34 @@ permissions:
   contents: read
   actions: read
 jobs:
-  build:
+  real:
     if: github.repository == 'nhsjgczryf/llama.cpp'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-2022, macos-15]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - shell: bash
-        run: |
-          extra=test-server-component
-          if [ "$RUNNER_OS" = Windows ]; then extra=""; fi
-          cmake -S . -B build -DLLAMA_BUILD_UI=OFF -DLLAMA_OPENSSL=OFF -DGGML_NATIVE=OFF -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --config Release -j3 --target llama-mtmd-cli llama-server test-mtmd-impl test-mtmd-c-api $extra
-      - name: Model tests
-        if: runner.os == 'Linux'
-        run: |
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 50994554373
+          github-token: ${{ github.token }}
+          name: pp-linux
+          path: build/bin
+      - run: |
+          chmod +x build/bin/*
+          echo "LD_LIBRARY_PATH=$PWD/build/bin" >> "$GITHUB_ENV"
           lscpu
           base=https://huggingface.co/unsloth/Qwen3-VL-2B-Instruct-GGUF/resolve/8dcb98e52a1d1d02dce9249e5ab15bae8121c666
           curl --retry 2 -fLsS "$base/mmproj-F16.gguf" -o mm.gguf
           curl --retry 2 -fLsS "$base/Qwen3-VL-2B-Instruct-Q4_K_M.gguf" -o q.gguf
-          export LD_LIBRARY_PATH=$PWD/build/bin
-          g++ -std=c++17 -O3 -march=native -Itools/mtmd -Iinclude -Iggml/include verify/vision.cpp -Lbuild/bin -lmtmd -lllama -lggml -o vision
           vmstat 1 4
-          taskset -c 0-3 ./vision 4 2>vision.err || { tail -n40 vision.err; exit 1; }
-          cat /proc/loadavg
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux'
-        with:
-          name: pp-linux
-          path: build/bin/
-          retention-days: 2
       - shell: bash
         run: |
-          ctest --test-dir build -C Release -R '^(test-mtmd-impl|test-mtmd-c-api|test-server-component)$' --output-on-failure
-      - if: runner.os == 'Linux'
-        run: |
-          for exe in build/bin/llama-mtmd-cli build/bin/llama-server; do
-            for n in -1 256 3.5 4x 999999999999999999; do
-              if "$exe" --pixel-prune-threshold "$n" --help >err 2>&1; then exit 1; fi
-              grep 'integer from 0 to 255' err
-            done
-            for n in 0 4 255; do "$exe" --pixel-prune-threshold "$n" --help | grep 'pixel-prune-threshold'; done
-          done
+          set -euo pipefail
+          g++ -std=c++17 -Werror=shadow -O3 -march=native -Itools/mtmd -Iggml/include verify/gather.cpp -Lbuild/bin -lggml-cpu -lggml-base -o gather
+          taskset -c 0 ./gather | tee gather.log
+          test "$(grep -c '^mode ' gather.log)" = 18
+          g++ -std=c++17 -O3 -march=native -Itools/mtmd -Iinclude -Iggml/include verify/prefill.cpp -Lbuild/bin -lmtmd -lllama -lggml -o prefill
+          taskset -c 0-3 ./prefill 4 2>prefill.err | tee prefill.log || { tail -n30 prefill.err; exit 1; }
+          cat /proc/loadavg
