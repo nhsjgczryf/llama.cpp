@@ -649,6 +649,7 @@ struct common_params {
     bool no_mmproj = false;                     // explicitly disable multimodal model
     std::vector<std::string> image;             // path to image file(s) ; TODO: change the name to "media"
     bool pixel_prune = false;
+    uint8_t pixel_prune_threshold = 0;
     int image_min_tokens = -1;
     int image_max_tokens = -1;
     int mtmd_batch_max_tokens = 1024;

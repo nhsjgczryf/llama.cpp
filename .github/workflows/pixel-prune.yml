@@ -1,4 +1,4 @@
-name: PixelPrune CPU validation
+name: PixelPrune anchored
 on:
   push:
     branches: [verify/qwen3vl-pixel-prune]
@@ -6,34 +6,37 @@ permissions:
   contents: read
   actions: read
 jobs:
-  cpu:
+  build:
     if: github.repository == 'nhsjgczryf/llama.cpp'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - shell: bash
+        run: |
+          cmake -S . -B build -DLLAMA_BUILD_UI=OFF -DLLAMA_OPENSSL=OFF -DGGML_NATIVE=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --config Release -j3 --target llama-mtmd-cli llama-server test-mtmd-impl test-mtmd-c-api test-server-component
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
         with:
-          run-id: 50769079320
-          github-token: ${{ github.token }}
-          name: cpu-binaries
-          path: build/bin
-      - run: |
-          lscpu
-          chmod +x build/bin/*
-          export LD_LIBRARY_PATH=$PWD/build/bin
-          build/bin/llama-server --version
-      - run: |
-          base=https://huggingface.co/unsloth/Qwen3-VL-2B-Instruct-GGUF/resolve/8dcb98e52a1d1d02dce9249e5ab15bae8121c666
-          curl --retry 2 -fLsS "$base/mmproj-F16.gguf" -o mm.gguf
-          curl --retry 2 -fLsS "$base/Qwen3-VL-2B-Instruct-Q4_K_M.gguf" -o q.gguf
-      - run: |
-          export LD_LIBRARY_PATH=$PWD/build/bin
-          python3 -m pip install pillow
-          for ub in 512 1 2 8; do
-            echo "ub=$ub"
-            python3 verify/cache.py q.gguf $ub || { tail -n40 server1.log; exit 1; }
-            grep -E '(pos_next|n_past|n_prompt_tokens|pos_min|cache hit)' server1.log | tail -15
+          name: pp-linux
+          path: build/bin/
+          retention-days: 2
+      - shell: bash
+        run: |
+          ctest --test-dir build -C Release -R '^(test-mtmd-impl|test-mtmd-c-api|test-server-component)$' --output-on-failure
+      - if: runner.os == 'Linux'
+        run: |
+          for exe in build/bin/llama-mtmd-cli build/bin/llama-server; do
+            for n in -1 256 3.5 4x 999999999999999999; do
+              if "$exe" --pixel-prune-threshold "$n" --help >err 2>&1; then exit 1; fi
+              grep 'integer from 0 to 255' err
+            done
+            for n in 0 4 255; do "$exe" --pixel-prune-threshold "$n" --help | grep 'pixel-prune-threshold'; done
           done

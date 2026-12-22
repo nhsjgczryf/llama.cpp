@@ -155,6 +155,7 @@ struct mtmd_image_preprocessor_kimik25 : mtmd_image_preprocessor {
 struct mtmd_image_preprocessor_qwen3vl : mtmd_image_preprocessor_dyn_size {
     using mtmd_image_preprocessor_dyn_size::mtmd_image_preprocessor_dyn_size;
     bool pixel_prune = false;
+    uint8_t pixel_prune_threshold = 0;
     mtmd_image_preproc_out preprocess(const mtmd_image_u8 & img) const override;
 
     // the video helper sizes the frames (get_video_frame_size), they are only snapped to the grid

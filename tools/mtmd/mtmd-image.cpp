@@ -993,7 +993,7 @@ mtmd_image_preproc_out mtmd_image_preprocessor_qwen3vl::resize_to(const mtmd_ima
     mtmd_image_preproc_out output;
     output.append(hparams, resized_image, true);
     if (prune) {
-        output.entries.front().keep_indices = mtmd_pixel_prune(resized_image.get_ro_buf().data(), size.width, size.height);
+        output.entries.front().keep_indices = mtmd_pixel_prune(resized_image.get_ro_buf().data(), size.width, size.height, pixel_prune_threshold);
     }
     return output;
 }

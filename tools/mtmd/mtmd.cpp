@@ -652,6 +652,7 @@ mtmd_context_params mtmd_context_params_default() {
         /* progress_callback */ nullptr,
         /* progress_callback_user_data */ nullptr,
         /* pixel_prune       */ false,
+        /* pixel_prune_threshold */ 0,
     };
     return params;
 }
@@ -1082,7 +1083,7 @@ struct mtmd_context {
             }
         }
         if (ctx_v) {
-            init_vision(ctx_params.pixel_prune);
+            init_vision(ctx_params);
         }
         if (ctx_a) {
             init_audio(ctx_params.warmup);
@@ -1101,7 +1102,7 @@ struct mtmd_context {
         }
     }
 
-    void init_vision(bool pixel_prune) {
+    void init_vision(const mtmd_context_params & params) {
         GGML_ASSERT(ctx_v != nullptr);
         image_preproc.reset();
 
@@ -1181,7 +1182,8 @@ struct mtmd_context {
                     img_beg = "<|vision_start|>";
                     img_end = "<|vision_end|>";
                     auto preproc = std::make_unique<mtmd_image_preprocessor_qwen3vl>(models.v.get());
-                    preproc->pixel_prune = pixel_prune && (!text_model || pos_type == MTMD_POS_TYPE_MROPE);
+                    preproc->pixel_prune_threshold = params.pixel_prune_threshold;
+                    preproc->pixel_prune = params.pixel_prune && (!text_model || pos_type == MTMD_POS_TYPE_MROPE);
                     if (preproc->pixel_prune && !text_model) {
                         pos_type = MTMD_POS_TYPE_MROPE;
                     }

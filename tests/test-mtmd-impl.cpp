@@ -154,15 +154,21 @@ MAKE_TEST(test_image_preprocessor_dyn_size) {
 }
 
 MAKE_TEST(test_pixel_prune) {
-    auto check = [&](int cols, const std::vector<uint8_t> & blocks, const std::vector<int32_t> & expected) {
+    auto check = [&](int cols, const std::vector<uint8_t> & blocks, const std::vector<int32_t> & expected,
+                     uint8_t threshold = 0, int offset = 32 * 3 * 32 - 1) {
         const int width = cols * 32;
         const int height = (int) blocks.size() / cols * 32;
         std::vector<uint8_t> rgb(width * height * 3);
         for (int i = 0; i < (int) blocks.size(); ++i) {
-            // Only the last channel of the last pixel differs.
-            rgb[((i / cols * 32 + 31) * width + (i % cols + 1) * 32) * 3 - 1] = blocks[i];
+            const int y = i / cols * 32 + offset / 96;
+            const int x = i % cols * 96 + offset % 96;
+            rgb[y * width * 3 + x] = blocks[i];
         }
-        t.assert_true("Pred-2D indices", mtmd_pixel_prune(rgb.data(), width, height) == expected);
+        const auto keep = mtmd_pixel_prune(rgb.data(), width, height, threshold);
+        t.assert_true("Pred-2D indices", keep == expected);
+        if (threshold == 0) {
+            t.assert_true("exact fast path", keep == mtmd_pixel_prune(rgb.data(), width, height));
+        }
     };
     check(1, {0}, {});
     check(3, {0, 0, 0, 0, 0, 0}, {0});
@@ -171,6 +177,45 @@ MAKE_TEST(test_pixel_prune) {
     check(3, {0, 1, 2, 0, 1, 3}, {0, 1, 2, 5});
     check(3, {0, 1, 2, 3, 3, 2}, {0, 1, 2, 3, 5});
     check(3, {0, 1, 2, 3, 4, 5}, {}); // dense
+    uint32_t seed = 123;
+    std::vector<uint8_t> noise(96 * 64 * 3);
+    for (auto & byte : noise) {
+        seed = 1664525 * seed + 1013904223;
+        byte = seed >> 24;
+    }
+    t.assert_true("noise stays dense", mtmd_pixel_prune(noise.data(), 96, 64, 4).empty());
+    check(1, {255}, {}, 4);
+    check(3, {100, 104, 108}, {0, 2}, 4);
+    check(1, {108, 104, 100}, {0, 2}, 4);
+    check(4, {0, 3, 4, 5}, {0, 3}, 4);
+    check(2, {255, 0}, {}, 254);
+    check(2, {0, 255}, {0}, 255);
+    check(3, {1, 4, 2, 3, 2, 4, 0, 2, 1}, {0, 1, 2, 3, 5, 6, 7}, 1); // last C=3, A=2, B=4
+    check(4, {0, 0, 9, 9, 0, 0, 9, 9, 9, 9, 0, 0}, {0, 2, 8, 10}, 4);
+    for (int offset : {0, 95, 96, 1500, 2976, 3071}) {
+        check(3, {255, 251, 250}, {0, 2}, 4, offset);
+    }
+}
+
+MAKE_TEST(test_pixel_prune_still_only) {
+    mtmd_hparams hp{};
+    for (auto & stddev : hp.image_std) {
+        stddev = 1.0f;
+    }
+    hp.patch_size = 16;
+    hp.n_merge = 2;
+    hp.image_min_pixels = 1024;
+    hp.image_max_pixels = 4096;
+    mtmd_image_preprocessor_qwen3vl preproc(hp);
+    mtmd_image_u8 img;
+    img.set_size({64, 64}, false);
+    preproc.pixel_prune_threshold = 4;
+    t.assert_true("disabled", preproc.preprocess(img).entries.front().keep_indices.empty());
+    preproc.pixel_prune = true;
+    t.assert_true("uniform still", preproc.preprocess(img).entries.front().keep_indices == std::vector<int32_t>{0});
+    t.assert_true("video stays dense", preproc.preprocess_video_frame(img).entries.front().keep_indices.empty());
+    img.set_size({64, 64}, true);
+    t.assert_true("placeholder stays dense", preproc.preprocess(img).entries.front().keep_indices.empty());
 }
 
 MAKE_TEST(test_image_preprocessor_qwen3vl_video) {
