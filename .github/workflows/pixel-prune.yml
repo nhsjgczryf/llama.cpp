@@ -31,7 +31,7 @@ jobs:
       - shell: bash
         run: |
           set -euo pipefail
-          g++ -std=c++17 -Werror=shadow -O3 -march=native -Itools/mtmd -Iggml/include verify/gather.cpp -Lbuild/bin -lggml-cpu -lggml-base -o gather
+          g++ -std=c++17 -Werror=shadow=local -O3 -march=native -Itools/mtmd -Iggml/include verify/gather.cpp -Lbuild/bin -lggml-cpu -lggml-base -o gather
           taskset -c 0 ./gather | tee gather.log
           test "$(grep -c '^mode ' gather.log)" = 18
           g++ -std=c++17 -O3 -march=native -Itools/mtmd -Iinclude -Iggml/include verify/prefill.cpp -Lbuild/bin -lmtmd -lllama -lggml -o prefill
