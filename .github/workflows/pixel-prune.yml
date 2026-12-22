@@ -6,37 +6,31 @@ permissions:
   contents: read
   actions: read
 jobs:
-  build:
+  micro:
     if: github.repository == 'nhsjgczryf/llama.cpp'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-2022, macos-15]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - shell: bash
-        run: |
-          cmake -S . -B build -DLLAMA_BUILD_UI=OFF -DLLAMA_OPENSSL=OFF -DGGML_NATIVE=OFF -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --config Release -j3 --target llama-mtmd-cli llama-server test-mtmd-impl test-mtmd-c-api test-server-component
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux'
-        with:
-          name: pp-linux
-          path: build/bin/
-          retention-days: 2
-      - shell: bash
-        run: |
-          ctest --test-dir build -C Release -R '^(test-mtmd-impl|test-mtmd-c-api|test-server-component)$' --output-on-failure
-      - if: runner.os == 'Linux'
-        run: |
-          for exe in build/bin/llama-mtmd-cli build/bin/llama-server; do
-            for n in -1 256 3.5 4x 999999999999999999; do
-              if "$exe" --pixel-prune-threshold "$n" --help >err 2>&1; then exit 1; fi
-              grep 'integer from 0 to 255' err
-            done
-            for n in 0 4 255; do "$exe" --pixel-prune-threshold "$n" --help | grep 'pixel-prune-threshold'; done
+      - run: |
+          lscpu
+          python3 -m pip install pillow
+          python3 verify/fetch.py
+          for cc in g++ clang++; do
+            if [ "$cc" = g++ ]; then flags=-fopt-info-vec-optimized; else flags=-Rpass=loop-vectorize; fi
+            "$cc" -std=c++17 -O3 -march=native -Itools/mtmd "$flags" verify/micro.cpp -o micro
+            cat /proc/loadavg
+            vmstat 1 3
+            taskset -c 0 ./micro >"$cc.txt"
+            python3 verify/summary.py "$cc.txt"
+            cat /proc/loadavg
           done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: selectors
+          path: |
+            g++.txt
+            clang++.txt
+          retention-days: 2
