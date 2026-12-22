@@ -60,12 +60,14 @@ inline std::vector<int32_t> mtmd_pixel_prune_anchored(const uint8_t * rgb, int w
 
     auto row_matches = [=](const uint8_t * a, const uint8_t * b) {
         // A byte reduction allows SIMD without widening to signed integers.
-        uint8_t bad = 0;
+        uint8_t max_diff = 0;
         for (int i = 0; i < row_bytes; ++i) {
-            const uint8_t diff = std::max(a[i], b[i]) - std::min(a[i], b[i]);
-            bad |= diff > threshold ? diff : 0;
+            const uint8_t x = a[i];
+            const uint8_t y = b[i];
+            const uint8_t diff = std::max(x, y) - std::min(x, y);
+            max_diff = std::max(max_diff, diff);
         }
-        return bad == 0;
+        return max_diff <= threshold;
     };
     auto similar = [=](const uint8_t * a, const uint8_t * b) {
         if (a == b) {
