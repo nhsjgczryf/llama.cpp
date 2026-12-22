@@ -6,58 +6,31 @@ permissions:
   contents: read
   actions: read
 jobs:
-  real:
+  micro:
     if: github.repository == 'nhsjgczryf/llama.cpp'
-    strategy:
-      fail-fast: false
-      matrix:
-        test: [q4, f16, latency, vision]
     runs-on: ubuntu-24.04
-    timeout-minutes: 32
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          run-id: 50994554373
-          github-token: ${{ github.token }}
-          name: pp-linux
-          path: build/bin
       - run: |
-          chmod +x build/bin/*
-          echo "LD_LIBRARY_PATH=$PWD/build/bin" >> "$GITHUB_ENV"
           lscpu
-          base=https://huggingface.co/unsloth/Qwen3-VL-2B-Instruct-GGUF/resolve/8dcb98e52a1d1d02dce9249e5ab15bae8121c666
-          curl --retry 2 -fLsS "$base/mmproj-F16.gguf" -o mm.gguf
-          if [ "${{ matrix.test }}" = "f16" ]; then
-            curl --retry 2 -fLsS https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct-GGUF/resolve/52d6c8ffea26cc873ac5ad116f8631268d7eb503/Qwen3VL-2B-Instruct-F16.gguf -o q.gguf
-          else
-            curl --retry 2 -fLsS "$base/Qwen3-VL-2B-Instruct-Q4_K_M.gguf" -o q.gguf
-          fi
-          sha256sum q.gguf mm.gguf
-          pip install pillow
-          vmstat 1 4
-      - if: matrix.test == 'vision'
-        run: |
-          g++ -std=c++17 -O3 -march=native -Itools/mtmd -Iinclude -Iggml/include verify/vision.cpp -Lbuild/bin -lmtmd -lllama -lggml -o vision
-          g++ -std=c++17 -O3 -march=native -Itools/mtmd -Iggml/include verify/gather.cpp -Lbuild/bin -lggml-cpu -lggml-base -o gather
-          taskset -c 0 ./gather | tee gather.log
-          taskset -c 0-3 ./vision 4 2>vision.err | tee vision.log || { tail -n40 vision.err; exit 1; }
-          cat /proc/loadavg
-      - if: matrix.test == 'f16' || matrix.test == 'q4'
-        run: |
-          python3 -c "from PIL import Image; im=Image.new('RGB',(256,256));im.putdata([(100+x//32*4,)*3 for y in range(256) for x in range(256)]);im.save('gradient.png')"
-          for opt in '' '--pixel-prune' '--pixel-prune-threshold 4' '--pixel-prune-threshold 8 --pixel-prune'; do
-            echo "CLI $opt"
-            taskset -c 0-3 build/bin/llama-mtmd-cli -m q.gguf --mmproj mm.gguf --image gradient.png,gradient.png -p 'Describe both images.' -t 4 -n 8 -c 2048 --temp 0 --no-warmup $opt
+          python3 -m pip install pillow
+          python3 verify/fetch.py
+          for cc in g++ clang++; do
+            if [ "$cc" = g++ ]; then flags=-fopt-info-vec-optimized; else flags=-Rpass=loop-vectorize; fi
+            "$cc" -std=c++17 -O3 -march=native -Itools/mtmd "$flags" verify/repeat.cpp -o micro
+            cat /proc/loadavg
+            vmstat 1 3
+            taskset -c 0 ./micro >"$cc.txt"
+            python3 verify/summary.py "$cc.txt"
+            cat /proc/loadavg
           done
-      - if: matrix.test != 'vision'
-        run: |
-          python3 verify/server.py q.gguf ${{ matrix.test }} | tee results.log || { tail -n45 server?.log; exit 1; }
-      - if: always()
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: raw-${{ matrix.test }}
-          path: '*.log'
+          name: repeat
+          path: |
+            g++.txt
+            clang++.txt
           retention-days: 2
